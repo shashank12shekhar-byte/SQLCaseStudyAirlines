@@ -68,88 +68,54 @@ SELECT p.name, fn.FirstFlight, fn.LastFlight, fn.TotalFlights
 FROM CTE_FlightNo fn
 JOIN passengers p ON fn.passengerid = p.passengerid;
 
---7. Find flights with highest price tickets sold for each route (origin & destination)
+--7. Find flights with highest price tickets for each route
 
-WITH CTE_routetickets AS(
-	SELECT 
-		f.flightid, 
-		f.origin, 
-		f.destination, 
-		t.ticketid, 
-		t.price,
-		RANK() OVER (PARTITION BY f.origin, f.destination ORDER BY t.price DESC) AS Rnk
-	FROM tickets t
-	JOIN flights f ON f.flightid = t.flightid
-)
-SELECT ap.name AS origin, ap1.name AS destination, rt.price, rt.ticketid
-FROM CTE_routetickets rt
-JOIN airports ap ON rt.origin = ap.airportid
-JOIN airports ap1 ON rt.destination = ap1.airportid
-WHERE Rnk = 1;
+SELECT 
+    f.origin,
+    f.destination,
+    MAX(t.price) AS max_price
+FROM tickets t
+JOIN flights f ON f.flightid = t.flightid
+GROUP BY f.origin, f.destination;
 
 --8. Find the highest spending passenger in each frequent flyer status group
 
-WITH PassengerSpending AS (
+WITH RankedSpending AS (
     SELECT
-        p.passengerid,
         p.name,
         p.frequentflyerstatus,
-        SUM(t.price) AS TotalSpent
+        SUM(t.price) AS total_spent,
+        RANK() OVER (
+            PARTITION BY p.frequentflyerstatus 
+            ORDER BY SUM(t.price) DESC
+        ) AS rnk
     FROM passengers p
     JOIN tickets t ON p.passengerid = t.passengerid
     GROUP BY p.passengerid, p.name, p.frequentflyerstatus
-),
-RankedSpending AS (
-    SELECT
-        *,
-        RANK() OVER (
-            PARTITION BY frequentflyerstatus
-            ORDER BY TotalSpent DESC
-        ) AS rn
-    FROM PassengerSpending
 )
-SELECT name, frequentflyerstatus, TotalSpent
+SELECT name, frequentflyerstatus, total_spent
 FROM RankedSpending
-WHERE rn = 1;
+WHERE rnk = 1;
+
 
 --9.Find the total revenue and number of tickets sold for each airline and rank airlines based on total revenue.
 
-WITH CTE_airlinerevenue AS(
-	SELECT 
-		a.name AS airlinename, 
-		ROUND(SUM(t.price)) AS totalrevenue, COUNT(t.ticketid) AS numberofticketsold FROM tickets t
-		JOIN flights f ON t.flightid = f.flightid
-		JOIN airlines a ON f.airlineid = a.airlineid
-	GROUP BY a.name
-	ORDER BY SUM(t.price) DESC
-)
-SELECT airlinename, numberofticketsold, totalrevenue,
-RANK() OVER (ORDER BY totalrevenue DESC)
-FROM CTE_airlinerevenue
+SELECT 
+    a.name AS airline_name,
+    COUNT(t.ticketid) AS tickets_sold,
+    ROUND(SUM(t.price)) AS total_revenue,
+    RANK() OVER (ORDER BY SUM(t.price) DESC) AS revenue_rank
+FROM tickets t
+JOIN flights f ON t.flightid = f.flightid
+JOIN airlines a ON f.airlineid = a.airlineid
+GROUP BY a.name;
 
---10. For each passenger, identify most frequently used airline. If a passenger has multiple airines with the same highest usage, show all such airlines.
-
-WITH AirlineCounts AS (
-    SELECT
-        p.passengerid,
-        p.name AS PassengerName,
-        a.name AS AirlineName,
-        COUNT(*) AS TicketsWithAirline
-    FROM passengers p
-    JOIN tickets t ON p.passengerid = t.passengerid
-    JOIN flights f ON t.flightid = f.flightid
-    JOIN airlines a ON f.airlineid = a.airlineid
-    GROUP BY p.passengerid, p.name, a.name
-),
-RankedAirlines AS (
-    SELECT
-        *,
-        RANK() OVER (
-            PARTITION BY passengerid
-            ORDER BY TicketsWithAirline DESC
-        ) AS AirlineRank
-    FROM AirlineCounts
-)
-SELECT PassengerName, AirlineName, TicketsWithAirline
-FROM RankedAirlines
-WHERE AirlineRank = 1;
+-- 10. Average ticket price per airline (highest first)
+SELECT 
+    a.name AS airline_name,
+    ROUND(AVG(t.price), 2) AS avg_ticket_price
+FROM tickets t
+JOIN flights f ON t.flightid = f.flightid
+JOIN airlines a ON f.airlineid = a.airlineid
+GROUP BY a.name
+ORDER BY avg_ticket_price DESC;
